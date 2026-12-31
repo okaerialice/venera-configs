@@ -6,7 +6,7 @@
         "version": "1.4.3"
     },
     {
-        "name": "拷贝漫画(多账号)",
+        "name": "拷贝漫画M",
         "fileName": "copy_manga_multi_accounts.js",
         "key": "copy_manga_multi_accounts",
         "version": "1.4.1"
@@ -46,7 +46,7 @@
         "name": "ehentai",
         "fileName": "ehentai.js",
         "key": "ehentai",
-        "version": "1.1.8"
+        "version": "1.2.0"
     },
     {
         "name": "禁漫天堂",
@@ -108,19 +108,19 @@
         "name": "漫蛙吧",
         "fileName": "manwaba.js",
         "key": "manwaba",
-        "version": "1.0.2"
+        "version": "1.0.3"
     },
     {
         "name": "Lanraragi",
         "fileName": "lanraragi.js",
         "key": "lanraragi",
-        "version": "1.1.0"
+        "version": "1.2.0"
     },
     {
         "name": "Komga",
         "fileName": "komga.js",
         "key": "komga",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "カドコミ",
@@ -189,17 +189,16 @@
         "version": "1.0.0"
     },
     {
-        "name": "嗨皮漫画",
-        "fileName": "happy.js",
-        "key": "happy",
-        "version": "1.0.0",
-        "description": "中国大陆及日韩IP无法访问，遇到403可以尝试切换其他地区网络"
-    },
-    {
         "name": "MYCOMIC",
         "fileName": "mycomic.js",
         "key": "mycomic",
         "version": "1.1.0",
         "description": "mycomic.com漫画源, 遇到Cloudflare验证请在源设置中登录"
+    },
+    {
+        "name": "百合会",
+        "fileName": "baihehui.js",
+        "key": "baihehui",
+        "version": "1.0.0"
     }
 ]
