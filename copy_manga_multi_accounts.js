@@ -4,7 +4,7 @@ class CopyManga extends ComicSource {
 
     key = "copy_manga_multi_accounts"
 
-    version = "1.4.3"
+    version = "1.4.4"
 
     minAppVersion = "1.6.0"
 
@@ -14,17 +14,26 @@ class CopyManga extends ComicSource {
         if (this.copyRegion === "0") {
             return "";
         }
+        // 缓存 request_id，避免每次接口请求都额外调用一次广告接口
+        if (this._reqIdCache && Date.now() < this._reqIdCache.expire) {
+            return this._reqIdCache.value;
+        }
         const reqIdUrl = "https://marketing.aiacgn.com/api/v2/adopr/query3/?format=json&ident=200100001";
         let reqId = "";
+        let ttl = 10 * 60 * 1000;
         try {
             const response = await this.networkGet(reqIdUrl, this.headers);
 
             if (response.status === 200) {
                 const data = JSON.parse(response.body);
-                reqId = data.results.request_id;
+                reqId = (data.results && data.results.request_id) || "";
+                if (reqId) {
+                    ttl = 5 * 60 * 1000;
+                }
             }
         } catch (e) {
         }
+        this._reqIdCache = { value: reqId, expire: Date.now() + ttl };
         return reqId;
     }
 
@@ -82,7 +91,51 @@ class CopyManga extends ComicSource {
 
     static defaultApiUrl = 'api.copy2000.online'
 
+    // 主线路被风控(210)时轮换使用的备用 API 线路
+    static fallbackApiHosts = ['api.copy202601.com', 'api.copy5000.com', 'api.copy2000.online']
+
     static searchApi = "/api/kb/web/searchb/comics"
+
+    // 从 210 响应里解析需要等待的时间(毫秒)：文案里写着“1 小時”，实测通常几十秒内恢复
+    static apiWaitTime(body) {
+        try {
+            let message = JSON.parse(body).message || "";
+            let m = message.match(/(\d+)\s*seconds/i);
+            if (m && m[1]) {
+                return Math.min(Math.max(parseInt(m[1]) * 1000, 2000), 15000);
+            }
+            if (/1\s*(小時|小时)/.test(message)) {
+                return 10000;
+            }
+        } catch (e) {
+        }
+        return 8000;
+    }
+
+    // 识别 HTTP 210/429，以及 HTTP 200 但业务码为 210/429 的风控响应
+    static riskLimitCode(res) {
+        if (!res) return 0;
+        if (res.status === 210 || res.status === 429) return res.status;
+        if (res.status === 200) {
+            try {
+                let data = JSON.parse(res.body);
+                if (data && (Number(data.code) === 210 || Number(data.code) === 429)) {
+                    return Number(data.code);
+                }
+            } catch (e) {
+            }
+        }
+        return 0;
+    }
+
+    static riskLimitMessage(res) {
+        try {
+            let data = JSON.parse(res.body);
+            if (data && data.message) return data.message;
+        } catch (e) {
+        }
+        return `HTTP ${res.status}`;
+    }
 
     get deviceinfo() {
         let info = this.loadData("_deviceinfo");
@@ -170,12 +223,52 @@ class CopyManga extends ComicSource {
         }
     }
 
+    // 当前使用的 API 主机，被 210 风控时会在候选线路之间轮换
+    get apiHostCandidates() {
+        let list = [];
+        let add = (h) => {
+            if (h && list.indexOf(h) < 0) list.push(h);
+        };
+        add(this.loadSetting('base_url'));
+        add(CopyManga.defaultApiUrl);
+        for (let h of CopyManga.fallbackApiHosts) add(h);
+        if (this._activeApiHost) add(this._activeApiHost);
+        return list;
+    }
+
+    rotateApiUrl(url) {
+        let m = String(url).match(/^https?:\/\/([^\/]+)(.*)$/);
+        if (!m) return url;
+        let hosts = this.apiHostCandidates;
+        let idx = hosts.indexOf(m[1]);
+        if (idx < 0) return url; // 非拷贝接口(如广告接口)，不轮换
+        let next = hosts[(idx + 1) % hosts.length];
+        this._activeApiHost = next;
+        return `https://${next}${m[2]}`;
+    }
+
     async networkGet(url, headers) {
-        try {
-            return await Network.get(url, headers);
-        } finally {
-            this.afterRequest();
+        const maxAttempts = 3;
+        let res = null;
+        let code = 0;
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+            try {
+                res = await Network.get(url, headers);
+            } finally {
+                this.afterRequest();
+            }
+            code = CopyManga.riskLimitCode(res);
+            if (!code) {
+                return res;
+            }
+            if (attempt < maxAttempts - 1) {
+                let wait = CopyManga.apiWaitTime(res.body);
+                console.log(`拷贝漫画请求受限(${code})，${wait / 1000}s 后切换线路重试...`);
+                await new Promise((resolve) => setTimeout(resolve, wait));
+                url = this.rotateApiUrl(url);
+            }
         }
+        throw `拷贝漫画接口受限(${code})：${CopyManga.riskLimitMessage(res)}（已自动重试 ${maxAttempts} 次，请稍后再试或更换线路）`;
     }
 
     async networkPost(url, headers, data) {
@@ -187,7 +280,7 @@ class CopyManga extends ComicSource {
     }
 
     get apiUrl() {
-        return `https://${this.loadSetting('base_url')}`
+        return `https://${this._activeApiHost || this.loadSetting('base_url')}`;
     }
 
     get copyRegion() {
@@ -1433,10 +1526,18 @@ class CopyManga extends ComicSource {
 
     async refreshAppApi() {
         const url = "https://api.copy-manga.com/api/v3/system/network2?platform=3"
-        const res = await fetch(url, { headers: this.headers });
+        let res;
+        try {
+            res = await fetch(url, { headers: this.headers });
+        } finally {
+            this.afterRequest();
+        }
         if (res.status === 200) {
             let data = await res.json();
-            this.settings.base_url = data.results.api[0][0];
+            let api = data.results && data.results.api && data.results.api[0] && data.results.api[0][0];
+            if (api) {
+                this._activeApiHost = api;
+            }
         }
     }
 }
