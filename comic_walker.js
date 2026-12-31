@@ -1,7 +1,7 @@
 class ComicWalker extends ComicSource {
   name = "カドコミ";
   key = "comic_walker";
-  version = "1.0.1";
+  version = "1.0.2";
   minAppVersion = "1.6.0";
   url =
     "https://cdn.jsdelivr.net/gh/okaerialice/venera-configs@main/comic_walker.js";
@@ -268,7 +268,6 @@ class ComicWalker extends ComicSource {
       ) {
         throw new Error("No available rental plans after filtering");
       }
-      console.log(plans);
       const freePlan = plans.find((plan) => plan.type === "free");
       if (!freePlan) {
         const plan = plans[randomInt(0, plans.length - 1)];
