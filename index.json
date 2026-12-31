@@ -90,7 +90,7 @@
         "name": "优酷漫画",
         "fileName": "ykmh.js",
         "key": "ykmh",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "再漫画",
@@ -186,7 +186,7 @@
         "name": "Kavita",
         "fileName": "kavita.js",
         "key": "kavita",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "MYCOMIC",

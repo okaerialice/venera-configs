@@ -4,7 +4,7 @@ class Kavita extends ComicSource {
 
     key = "kavita"
 
-    version = "1.0.0"
+    version = "1.0.1"
 
     minAppVersion = "1.4.0"
 
@@ -466,7 +466,6 @@ class Kavita extends ComicSource {
             const apiKey = this.loadData('apiKey')
             const tagSections = {}
             const isReadable = this.isReadable(data.format)
-            console.log(data)
             if (authors.length) tagSections['作者'] = authors
             if (metadata.genres.length) tagSections['类型'] = metadata.genres.map(item => item.title)
             if (metadata.tags.length) tagSections['标签'] = metadata.tags.map(item => item.title)
