@@ -4,7 +4,7 @@ class CopyManga extends ComicSource {
 
     key = "copy_manga"
 
-    version = "1.4.4"
+    version = "1.4.5"
 
     minAppVersion = "1.6.0"
 
@@ -89,7 +89,7 @@ class CopyManga extends ComicSource {
     static defaultApiUrl = 'api.copy2000.online'
 
     // 主线路被风控(210)时轮换使用的备用 API 线路
-    static fallbackApiHosts = ['api.copy202601.com', 'api.copy5000.com', 'api.copy2000.online']
+    static fallbackApiHosts = ['api.copy-manga.com', 'api.copy5000.com', 'api.copy202601.com']
 
     static searchApi = "/api/kb/web/searchb/comics"
 
@@ -229,6 +229,7 @@ class CopyManga extends ComicSource {
         add(this.loadSetting('base_url'));
         add(CopyManga.defaultApiUrl);
         for (let h of CopyManga.fallbackApiHosts) add(h);
+        if (this._discoveredApiHost) add(this._discoveredApiHost);
         if (this._activeApiHost) add(this._activeApiHost);
         return list;
     }
@@ -250,9 +251,19 @@ class CopyManga extends ComicSource {
         let code = 0;
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
             try {
-                res = await Network.get(url, headers);
-            } finally {
-                this.afterRequest();
+                try {
+                    res = await Network.get(url, headers);
+                } finally {
+                    this.afterRequest();
+                }
+            } catch (e) {
+                // 超时/连接失败也换线路重试，避免直接把 DioException 抛给用户
+                if (attempt === maxAttempts - 1) {
+                    throw `拷贝漫画接口请求失败：${e}（已切换线路重试 ${maxAttempts} 次）`;
+                }
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+                url = this.rotateApiUrl(url);
+                continue;
             }
             code = CopyManga.riskLimitCode(res);
             if (!code) {
@@ -946,6 +957,24 @@ class CopyManga extends ComicSource {
                 }
             }
         },
+        // 拷贝图片 CDN 对浏览器 UA 较慢/易超时；失败时自动重试并在 webp/jpg 之间切换
+        onImageLoad: (url, comicId, epId) => {
+            let headers = {
+                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36",
+            };
+            let makeConfig = (u) => ({
+                url: u,
+                method: "GET",
+                headers: headers,
+                onLoadFailed: () => {
+                    let next = /\.webp$/i.test(u)
+                        ? u.replace(/\.webp$/i, ".jpg")
+                        : u.replace(/\.jpg$/i, ".webp");
+                    return makeConfig(next);
+                }
+            });
+            return makeConfig(url);
+        },
         loadComments: async (comicId, subId, page, replyTo) => {
             let url = `${this.apiUrl}/api/v3/comments?comic_id=${subId}&limit=20&offset=${(page - 1) * 20}`;
             if (replyTo) {
@@ -1221,19 +1250,23 @@ class CopyManga extends ComicSource {
     }
 
     async refreshAppApi() {
-        const url = "https://api.copy-manga.com/api/v3/system/network2?platform=3"
-        let res;
         try {
-            res = await fetch(url, { headers: this.headers });
-        } finally {
-            this.afterRequest();
-        }
-        if (res.status === 200) {
-            let data = await res.json();
-            let api = data.results && data.results.api && data.results.api[0] && data.results.api[0][0];
-            if (api) {
-                this._activeApiHost = api;
+            const url = "https://api.copy-manga.com/api/v3/system/network2?platform=3"
+            let res;
+            try {
+                res = await fetch(url, { headers: this.headers });
+            } finally {
+                this.afterRequest();
             }
+            if (res.status === 200) {
+                let data = await res.json();
+                let api = data.results && data.results.api && data.results.api[0] && data.results.api[0][0];
+                if (api) {
+                    // 仅记录为候选线路，不直接顶掉当前可用线路
+                    this._discoveredApiHost = api;
+                }
+            }
+        } catch (e) {
         }
     }
 }
